@@ -73,15 +73,18 @@ func TestImportCookieSessionPersistsCookiesAndDomain(t *testing.T) {
 .z-lib.gd	TRUE	/	TRUE	0	remix_userkey	secret
 `)
 
-	count, err := importCookieSession(path, "https://z-lib.gd", time.Now())
+	session, count, err := cookieSessionFromFile(path, "https://z-lib.gd", time.Now())
 	if err != nil {
-		t.Fatalf("importCookieSession() error = %v", err)
+		t.Fatalf("cookieSessionFromFile() error = %v", err)
 	}
 	if count != 2 {
-		t.Errorf("importCookieSession() count = %d, want 2", count)
+		t.Errorf("cookieSessionFromFile() count = %d, want 2", count)
+	}
+	if err := config.SaveSession(session); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
 	}
 
-	session, err := config.LoadSession()
+	session, err = config.LoadSession()
 	if err != nil {
 		t.Fatalf("LoadSession() error = %v", err)
 	}
@@ -101,12 +104,12 @@ func TestImportCookieSessionRejectsFileWithoutAuthCookies(t *testing.T) {
 .z-lib.gd	TRUE	/	TRUE	0	siteLanguage	en
 `)
 
-	_, err := importCookieSession(path, "https://z-lib.gd", time.Now())
+	_, _, err := cookieSessionFromFile(path, "https://z-lib.gd", time.Now())
 	if err == nil {
-		t.Fatal("importCookieSession() error = nil, want a missing-auth-cookie error")
+		t.Fatal("cookieSessionFromFile() error = nil, want a missing-auth-cookie error")
 	}
 	if !strings.Contains(err.Error(), "remix_userid") {
-		t.Errorf("importCookieSession() error = %v, want it to name the missing cookie", err)
+		t.Errorf("cookieSessionFromFile() error = %v, want it to name the missing cookie", err)
 	}
 }
 
@@ -116,9 +119,9 @@ func TestImportCookieSessionRejectsFileMissingUserKey(t *testing.T) {
 .z-lib.gd	TRUE	/	TRUE	0	remix_userid	123
 `)
 
-	_, err := importCookieSession(path, "https://z-lib.gd", time.Now())
+	_, _, err := cookieSessionFromFile(path, "https://z-lib.gd", time.Now())
 	if err == nil || !strings.Contains(err.Error(), "remix_userkey") {
-		t.Fatalf("importCookieSession() error = %v, want it to name remix_userkey", err)
+		t.Fatalf("cookieSessionFromFile() error = %v, want it to name remix_userkey", err)
 	}
 }
 
@@ -129,10 +132,14 @@ func TestImportCookieSessionPersistsEAPIMode(t *testing.T) {
 .z-lib.gd	TRUE	/	TRUE	0	remix_userkey	secret
 `)
 
-	if _, err := importCookieSession(path, "https://z-lib.gd", time.Now(), "eapi"); err != nil {
-		t.Fatalf("importCookieSession() error = %v", err)
+	session, _, err := cookieSessionFromFile(path, "https://z-lib.gd", time.Now(), "eapi")
+	if err != nil {
+		t.Fatalf("cookieSessionFromFile() error = %v", err)
 	}
-	session, err := config.LoadSession()
+	if err := config.SaveSession(session); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
+	}
+	session, err = config.LoadSession()
 	if err != nil {
 		t.Fatalf("LoadSession() error = %v", err)
 	}

@@ -199,6 +199,8 @@ zlib search --type article "10.1021/jp952903y"
 | Browse popular books             | `zlib most-popular`            |
 | Browse download history          | `zlib history`                 |
 | Check account and quota          | `zlib profile`                 |
+| Manage pooled accounts           | `zlib account list`            |
+| Download with the account pool   | `zlib download --pool "id:hash" "id:hash"` |
 | Send to [Kindle](docs/kindle.md) | `zlib kindle send ./book.epub` |
 | Send to [WeRead](docs/weread.md) | `zlib weread import ./book.epub` |
 | Show a file's [metadata](docs/metadata.md) | `zlib meta book.epub` |

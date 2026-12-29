@@ -50,11 +50,42 @@ func resolveClientDomain(envDomain, sessionDomain string) string {
 // only so the demo recorder (demo_test.go) can serve fixture data instead.
 var loadClient = loadSessionClient
 
+// accountEnvVar names the pool account a command should use when --account is
+// not passed. Like the other ZLIB_* variables it can live in ~/.config/zlib/.env.
+const accountEnvVar = "ZLIB_ACCOUNT"
+
+// selectedAccountName resolves which pool account ordinary commands use:
+// --account beats ZLIB_ACCOUNT, which beats the active account saved by
+// `zlib account use`, which leaves the default session.
+func selectedAccountName() string {
+	if flag := rootCmd.PersistentFlags().Lookup("account"); flag != nil {
+		if name := strings.TrimSpace(flag.Value.String()); name != "" {
+			return name
+		}
+	}
+	if name := strings.TrimSpace(os.Getenv(accountEnvVar)); name != "" {
+		return name
+	}
+	if cfg, err := config.LoadConfig(); err == nil && strings.TrimSpace(cfg.ActiveAccount) != "" {
+		return strings.TrimSpace(cfg.ActiveAccount)
+	}
+	return config.DefaultAccountName
+}
+
 func loadSessionClient() (*zlib.Client, error) {
-	session, err := config.LoadSession()
+	name := selectedAccountName()
+	session, err := config.LoadAccountSession(name)
 	if err != nil || len(session.Cookies) == 0 {
+		if name != config.DefaultAccountName && errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("account %q is not saved: add it with `zlib account add %s`", name, name)
+		}
 		return nil, errNotLoggedIn
 	}
+	return clientFromSession(session)
+}
+
+// clientFromSession builds an authenticated client from one saved session.
+func clientFromSession(session config.Session) (*zlib.Client, error) {
 	c := zlib.NewClient()
 	// SetDomain before SetCookies: SetCookies seats the jar against c.domain.
 	domain := resolveClientDomain(os.Getenv(zlib.EnvDomain), session.Domain)
@@ -208,6 +239,7 @@ func init() {
 		defaultHelp(cmd, args)
 	})
 	rootCmd.SetVersionTemplate("{{printf \"%s version %s\\n\" .Name .Version}}")
+	rootCmd.PersistentFlags().String("account", "", "Pool account to use (overrides the active account and $ZLIB_ACCOUNT)")
 	rootCmd.AddCommand(loginCmd)
 	rootCmd.AddCommand(logoutCmd)
 	rootCmd.AddCommand(searchCmd)
@@ -221,4 +253,5 @@ func init() {
 	rootCmd.AddCommand(tuiCmd)
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(updateCmd)
+	rootCmd.AddCommand(accountCmd)
 }

@@ -21,77 +21,46 @@ var loginCmd = &cobra.Command{
 	Short: "Log in with a password or cookie file",
 	Long:  `Log in with email and password, or import a Netscape cookie file. The session is saved locally.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		email, _ := cmd.Flags().GetString("email")
-		password, _ := cmd.Flags().GetString("password")
-		cookieFile, _ := cmd.Flags().GetString("cookies")
-		domain, _ := cmd.Flags().GetString("domain")
-		domain, err := resolveLoginDomain(domain)
-		if errors.Is(err, errLoginDomainMissing) && isInteractive() {
-			// First run: let the user pick a domain, then log in with it.
-			store, serr := newSettingsStore()
-			if serr != nil {
-				return serr
-			}
-			picker, serr := newSettingsModel(cmd.Context(), store, "domain")
-			if serr != nil {
-				return serr
-			}
-			picker.loginGuide = true
-			if serr := runSettingsTUI(picker, ""); serr != nil {
-				return serr
-			}
-			if loginDomainMissing() {
-				return nil // backed out, as from the login form
-			}
-			domain, err = resolveLoginDomain("")
-		}
-		if err != nil {
-			return err
-		}
-		mode := string(zlib.ClientModeEAPI)
-		if cookieFile != "" {
-			if email != "" || password != "" {
-				return fmt.Errorf("--cookies cannot be combined with --email or --password")
-			}
-			resolved, err := resolveEAPIDomain(cmd.Context(), domain)
-			if err != nil {
-				return err
-			}
-			if resolved != domain {
-				lipgloss.Fprintf(os.Stdout, "%s %s redirects to %s; logging in there.\n", colorCyan(symbolInfo), domain, resolved)
-				domain = resolved
-			}
-			count, err := importCookieSession(cookieFile, domain, time.Now(), mode)
-			if err != nil {
-				return fmt.Errorf("failed to import cookies: %w", err)
-			}
-			lipgloss.Fprintf(os.Stdout, "%s Imported %d cookies.\n", colorGreen(symbolSuccess), count)
-			reportPersistedDomain(cmd.OutOrStdout(), cmd.ErrOrStderr(), domain)
-			return nil
-		}
-		// Decide whether to prompt from the flags, before the remembered email
-		// is filled in. Letting the prefill satisfy the check would make
-		// `zlib login --password X` log into whatever account was remembered,
-		// without ever showing the user which one.
-		promptNeeded := email == "" || password == ""
-		if email == "" {
-			email = rememberedLoginEmail()
-		}
+		return runLogin(cmd, config.SaveSession)
+	},
+}
 
-		if promptNeeded {
-			fields, accepted, err := runInlineForm(newInlineForm("Log in", "Log in", []formField{
-				{label: "Email", value: email, hint: "Your Z-Library email address", validate: requiredField("email")},
-				{label: "Password", value: password, secret: true, hint: "Password is not saved", validate: requiredField("password")},
-			}))
-			if err != nil {
-				return err
-			}
-			if !accepted {
-				return nil
-			}
-			email, password = fields[0].value, fields[1].value
+// runLogin performs the shared login flow and hands the resulting session to
+// save. loginCmd saves it as the default account; `account add` saves it under
+// a named pool account instead.
+func runLogin(cmd *cobra.Command, save func(config.Session) error) error {
+	email, _ := cmd.Flags().GetString("email")
+	password, _ := cmd.Flags().GetString("password")
+	cookieFile, _ := cmd.Flags().GetString("cookies")
+	domain, _ := cmd.Flags().GetString("domain")
+	domain, err := resolveLoginDomain(domain)
+	if errors.Is(err, errLoginDomainMissing) && isInteractive() {
+		// First run: let the user pick a domain, then log in with it.
+		store, serr := newSettingsStore()
+		if serr != nil {
+			return serr
 		}
-
+		picker, serr := newSettingsModel(cmd.Context(), store, "domain")
+		if serr != nil {
+			return serr
+		}
+		picker.loginGuide = true
+		if serr := runSettingsTUI(picker, ""); serr != nil {
+			return serr
+		}
+		if loginDomainMissing() {
+			return nil // backed out, as from the login form
+		}
+		domain, err = resolveLoginDomain("")
+	}
+	if err != nil {
+		return err
+	}
+	mode := string(zlib.ClientModeEAPI)
+	if cookieFile != "" {
+		if email != "" || password != "" {
+			return fmt.Errorf("--cookies cannot be combined with --email or --password")
+		}
 		resolved, err := resolveEAPIDomain(cmd.Context(), domain)
 		if err != nil {
 			return err
@@ -100,27 +69,68 @@ var loginCmd = &cobra.Command{
 			lipgloss.Fprintf(os.Stdout, "%s %s redirects to %s; logging in there.\n", colorCyan(symbolInfo), domain, resolved)
 			domain = resolved
 		}
-		c := zlib.NewClient()
-		c.SetDomain(domain)
-		if err := c.LoginEAPI(email, password); err != nil {
-			return fmt.Errorf("login failed: %w", err)
+		session, count, err := cookieSessionFromFile(cookieFile, domain, time.Now(), mode)
+		if err != nil {
+			return fmt.Errorf("failed to import cookies: %w", err)
 		}
-
-		if err := config.SaveSession(config.Session{
-			Cookies: c.Cookies(),
-			Domain:  c.Domain(),
-			Mode:    mode,
-		}); err != nil {
-			return fmt.Errorf("failed to save session: %w", err)
+		if err := save(session); err != nil {
+			return fmt.Errorf("save imported session: %w", err)
 		}
-		if err := rememberLoginEmail(email); err != nil {
-			lipgloss.Fprintf(cmd.ErrOrStderr(), "Could not remember login email: %v\n", err)
-		}
-
-		lipgloss.Fprintf(os.Stdout, "%s Logged in successfully.\n", colorGreen(symbolSuccess))
-		reportPersistedDomain(cmd.OutOrStdout(), cmd.ErrOrStderr(), c.Domain())
+		lipgloss.Fprintf(os.Stdout, "%s Imported %d cookies.\n", colorGreen(symbolSuccess), count)
+		reportPersistedDomain(cmd.OutOrStdout(), cmd.ErrOrStderr(), domain)
 		return nil
-	},
+	}
+	// Decide whether to prompt from the flags, before the remembered email
+	// is filled in. Letting the prefill satisfy the check would make
+	// `zlib login --password X` log into whatever account was remembered,
+	// without ever showing the user which one.
+	promptNeeded := email == "" || password == ""
+	if email == "" {
+		email = rememberedLoginEmail()
+	}
+
+	if promptNeeded {
+		fields, accepted, err := runInlineForm(newInlineForm("Log in", "Log in", []formField{
+			{label: "Email", value: email, hint: "Your Z-Library email address", validate: requiredField("email")},
+			{label: "Password", value: password, secret: true, hint: "Password is not saved", validate: requiredField("password")},
+		}))
+		if err != nil {
+			return err
+		}
+		if !accepted {
+			return nil
+		}
+		email, password = fields[0].value, fields[1].value
+	}
+
+	resolved, err := resolveEAPIDomain(cmd.Context(), domain)
+	if err != nil {
+		return err
+	}
+	if resolved != domain {
+		lipgloss.Fprintf(os.Stdout, "%s %s redirects to %s; logging in there.\n", colorCyan(symbolInfo), domain, resolved)
+		domain = resolved
+	}
+	c := zlib.NewClient()
+	c.SetDomain(domain)
+	if err := c.LoginEAPI(email, password); err != nil {
+		return fmt.Errorf("login failed: %w", err)
+	}
+
+	if err := save(config.Session{
+		Cookies: c.Cookies(),
+		Domain:  c.Domain(),
+		Mode:    mode,
+	}); err != nil {
+		return fmt.Errorf("failed to save session: %w", err)
+	}
+	if err := rememberLoginEmail(email); err != nil {
+		lipgloss.Fprintf(cmd.ErrOrStderr(), "Could not remember login email: %v\n", err)
+	}
+
+	lipgloss.Fprintf(os.Stdout, "%s Logged in successfully.\n", colorGreen(symbolSuccess))
+	reportPersistedDomain(cmd.OutOrStdout(), cmd.ErrOrStderr(), c.Domain())
+	return nil
 }
 
 // reportPersistedDomain records the domain a login just used as ZLIB_DOMAIN in
@@ -228,10 +238,7 @@ func rememberLoginEmail(email string) error {
 }
 
 func init() {
-	loginCmd.Flags().String("email", "", "Account email")
-	loginCmd.Flags().String("password", "", "Account password")
-	loginCmd.Flags().String("cookies", "", "Import a Netscape cookie file")
-	loginCmd.Flags().String("domain", "", "Login domain (falls back to $ZLIB_DOMAIN)")
+	addLoginFlags(loginCmd)
 	loginCmd.Flags().Bool("eapi", false, "Use EAPI (now the only mode)")
 	loginCmd.Flags().MarkHidden("eapi")
 }

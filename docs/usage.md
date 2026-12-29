@@ -98,6 +98,41 @@ keep only the ISBN. Add `--no-embed` to leave
 the file untouched. Downloads from a direct URL (`history --download`) have no
 record and write nothing.
 
+## Accounts and the download pool
+
+Z-Library limits downloads per account per day. Save more than one account and
+their daily quotas add up. `zlib login` manages the default account; `zlib
+account add` logs in a named account stored beside it:
+
+```sh
+zlib account add backup
+zlib account list
+zlib account use backup
+zlib account remove backup
+```
+
+`zlib account list` fetches each account's profile and prints the remaining
+daily quota; add `--json` for one JSON document with `accounts` and
+`total_remaining`, or `--no-check` to skip the profile request. Each named
+account's session lives in its own file under the config directory, so one
+account expiring does not affect the others.
+
+Ordinary commands use the account chosen by `--account`, then `ZLIB_ACCOUNT`,
+then `zlib account use`, then the default account. To download several books
+in one run, `--pool` spreads the IDs across every saved account that still has
+quota:
+
+```sh
+zlib download --pool "id:1" "id:2" "id:3" --dir ./books --json
+```
+
+The pool picks the first account with quota left, moving to the next account
+when a download is refused for its daily limit, and retries that same ID. It
+stops with an error once no account has quota. `--pool` works with `--dir`,
+`--no-embed` and `--json`, not with Kindle or WeRead delivery. The JSON document
+has `results` (one entry per ID with `ok`, `path`, `size`, `account` or `error`),
+`accounts` (per-account `used` and `remaining`), `downloaded` and `failed`.
+
 ## Saved books, recommendations and history
 
 In the history browser, press `d` to delete the selected entry, then `y` to

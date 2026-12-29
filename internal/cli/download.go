@@ -24,14 +24,26 @@ import (
 )
 
 var downloadCmd = &cobra.Command{
-	Use:   "download <book-id>",
+	Use:   "download <book-id>...",
 	Short: "Download a book by ID",
-	Long:  "Download a book by its id:hash ID from search, favorites, or history results.",
-	Args:  cobra.ExactArgs(1),
+	Long:  "Download a book by its id:hash ID from search, favorites, or history results. With --pool, pass several IDs to distribute them across every saved account with daily quota left.",
+	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir, err := destDirFlag(cmd)
 		if err != nil {
 			return err
+		}
+		if pool, _ := cmd.Flags().GetBool("pool"); pool {
+			deliver := deliveryFlags(cmd)
+			if deliver.kindle || deliver.weread {
+				return fmt.Errorf("--pool cannot be combined with --send-to-kindle or --send-to-weread")
+			}
+			jsonOut, _ := cmd.Flags().GetBool("json")
+			noEmbed, _ := cmd.Flags().GetBool("no-embed")
+			return runPoolDownload(cmd, args, dir, noEmbed, jsonOut)
+		}
+		if len(args) != 1 {
+			return &usageError{fmt.Errorf("download takes one book ID; pass --pool to distribute several IDs across accounts")}
 		}
 		c, err := loadClient()
 		if err != nil {
@@ -279,6 +291,7 @@ func init() {
 	addDestDirFlag(downloadCmd)
 	addDeliveryFlags(downloadCmd)
 	downloadCmd.Flags().Bool("json", false, "Print the saved file as JSON; progress goes to stderr")
+	downloadCmd.Flags().Bool("pool", false, "Distribute several book IDs across pooled accounts (see `zlib account list`)")
 }
 
 // — bubbletea model —

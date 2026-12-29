@@ -125,6 +125,7 @@ zlib config network proxy --json
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `ZLIB_DOMAIN` | EAPI domain | Saved session domain for authenticated commands |
+| `ZLIB_ACCOUNT` | Pool account ordinary commands use when `--account` is not passed. See [Accounts and the download pool](usage.md#accounts-and-the-download-pool) | Account from `zlib account use`, else the default account |
 | `ZLIB_SERVE_PORT` | Local port for [`zlib serve`](web.md#start-without-docker). Set `0` for a free port. An explicit `--port` or `--addr` takes precedence. | `18766` |
 | `ZLIB_PROXY` | HTTP, HTTPS or SOCKS proxy URL for Z-Library, and for online metadata lookups and cover downloads (`zlib meta --fetch`, `/meta`) | Standard `HTTP_PROXY` / `HTTPS_PROXY` environment settings |
 | `ZLIB_DOWNLOAD_DIR` | Download destination when `--dir` is omitted | Current directory |
@@ -235,13 +236,14 @@ These files live under `~/.config/zlib/`:
 | File | Contents |
 | --- | --- |
 | `.env` | Environment settings and any secrets you add |
-| `session.json` | Login cookies and domain |
-| `config.json` | Theme and last successful login email |
+| `session.json` | Login cookies and domain of the default account |
+| `accounts/<name>.json` | Login cookies and domain of each named pool account |
+| `config.json` | Theme, last successful login email and active pool account |
 | `kindle.json` | Kindle recipient, sender and SMTP server settings |
 | `weread.json` | WeRead web session cookies and nickname from `zlib weread login` |
 
 Login does not save your password. Session cookies provide account access, so
-keep `session.json` and exported Cookie files private. The Kindle configuration
+keep `session.json`, `accounts/` and exported Cookie files private. The Kindle configuration
 file does not contain the SMTP password; the CLI reads it from `ZLIB_SMTP_PWD`.
 `weread.json` grants access to your WeRead account; keep it private and remove it
 with `zlib weread logout` or the WeRead account page. WeRead requests ignore

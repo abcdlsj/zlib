@@ -15,6 +15,9 @@ type Config struct {
 	// UserMirrors are HTTPS origins the user trusts with their login in
 	// addition to the built-in Z-Library domains.
 	UserMirrors []string `json:"user_mirrors,omitempty"`
+	// ActiveAccount is the pool account ordinary commands use when neither
+	// --account nor ZLIB_ACCOUNT names one. Empty means the default account.
+	ActiveAccount string `json:"active_account,omitempty"`
 }
 
 // ConfigPath is where config.json lives, for messages. Loading and saving
